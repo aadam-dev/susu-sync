@@ -1,0 +1,52 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Environment and secrets (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+credentials.json
+service-account*.json
+google-services.json
+GoogleService-Info.plist
+
+# OS and editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs
+*.log
+npm-debug.log*
+
+# Mobile / Expo
+apps/mobile/.expo
+apps/mobile/.expo-shared
+apps/mobile/android
+apps/mobile/ios
+
+# Private internal documentation (training, testing, ops manuals)
+# Files stay on disk locally; they are not published to the public GitHub repo.
+docs/private/*
+!docs/private/README.md
+!docs/private/MANIFEST.example.md
+
+# Cursor / local agent artifacts
+.cursor/
+
+# Vitest cache
+**/.vite/

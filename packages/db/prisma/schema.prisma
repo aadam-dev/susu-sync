@@ -1,0 +1,386 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum KycStatus {
+  pending
+  verified
+  rejected
+}
+
+enum GroupFrequency {
+  weekly
+  monthly
+}
+
+enum GroupStatus {
+  active
+  completed
+  archived
+}
+
+enum TransactionStatus {
+  initiated
+  success
+  failed
+}
+
+enum BadgeType {
+  early_bird
+  susu_saver
+  anchor
+  saviour
+}
+
+enum PaymentProvider {
+  paystack
+  hubtel
+}
+
+enum WebhookStatus {
+  received
+  processed
+  failed
+}
+
+enum NotificationChannel {
+  push
+  sms
+}
+
+enum NotificationType {
+  reminder_t_minus_3
+  reminder_t_minus_1
+  reminder_t_minus_0
+  payment_received
+  payout_sent
+  payout_failed
+}
+
+enum NotificationStatus {
+  pending
+  sent
+  failed
+}
+
+enum AmlReviewStatus {
+  pending
+  reviewed
+  escalated
+}
+
+enum MomoNetwork {
+  mtn
+  vodafone
+  airteltigo
+}
+
+enum PayoutStatus {
+  pending
+  processing
+  paid
+  failed
+}
+
+enum DevicePlatform {
+  ios
+  android
+}
+
+model User {
+  id                    String               @id @default(cuid())
+  phoneNumber           String               @unique @map("phone_number")
+  email                 String?
+  fullName              String               @map("full_name")
+  reliabilityScore      Int                  @default(50) @map("reliability_score")
+  kycStatus             KycStatus            @default(pending) @map("kyc_status")
+  avatarUrl             String?              @map("avatar_url")
+  pinHash               String?              @map("pin_hash")
+  pinAttempts           Int                  @default(0) @map("pin_attempts")
+  pinLockedUntil        DateTime?            @map("pin_locked_until")
+  biometricEnabled      Boolean              @default(false) @map("biometric_enabled")
+  momoNumber            String?              @map("momo_number")
+  momoNetwork           MomoNetwork?         @map("momo_network")
+  paystackRecipientCode String?              @map("paystack_recipient_code")
+  createdAt             DateTime             @default(now()) @map("created_at")
+  updatedAt             DateTime             @updatedAt @map("updated_at")
+  groupsAdministered    Group[]              @relation("group_admin")
+  memberships           GroupMember[]
+  beneficiaryCycles     Cycle[]              @relation("cycle_beneficiary")
+  transactions          Transaction[]        @relation("transaction_payer")
+  badges                UserBadge[]
+  kycVerifications      KycVerification[]
+  amlFlags              AmlFlag[]
+  consents              UserConsent[]
+  auditLogs             AuditLog[]
+  paymentAttempts       PaymentAttempt[]     @relation("payment_attempt_payer")
+  deviceTokens          DeviceToken[]
+  payoutsReceived       Payout[]             @relation("payout_beneficiary")
+  notificationJobs      NotificationJob[]    @relation("notification_recipient")
+
+  @@index([kycStatus])
+  @@map("users")
+}
+
+model Group {
+  id                 String            @id @default(cuid())
+  name               String
+  adminId            String            @map("admin_id")
+  contributionAmount Decimal           @db.Decimal(12, 2) @map("contribution_amount")
+  frequency          GroupFrequency
+  startDate          DateTime          @map("start_date")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+  status             GroupStatus       @default(active)
+  admin              User              @relation("group_admin", fields: [adminId], references: [id])
+  members            GroupMember[]
+  cycles             Cycle[]
+  paymentAttempts    PaymentAttempt[]
+  notificationJobs   NotificationJob[]
+
+  @@index([adminId])
+  @@map("groups")
+}
+
+model GroupMember {
+  id          String   @id @default(cuid())
+  groupId     String   @map("group_id")
+  userId      String   @map("user_id")
+  payoutOrder Int      @map("payout_order")
+  joinedAt    DateTime @default(now()) @map("joined_at")
+  group       Group    @relation(fields: [groupId], references: [id])
+  user        User     @relation(fields: [userId], references: [id])
+
+  @@unique([groupId, userId])
+  @@unique([groupId, payoutOrder])
+  @@index([userId])
+  @@map("group_members")
+}
+
+model Cycle {
+  id              String            @id @default(cuid())
+  groupId         String            @map("group_id")
+  cycleNumber     Int               @map("cycle_number")
+  beneficiaryId   String            @map("beneficiary_id")
+  dueDate         DateTime          @map("due_date")
+  isCompleted     Boolean           @default(false) @map("is_completed")
+  payoutStatus    PayoutStatus      @default(pending) @map("payout_status")
+  fundedAt        DateTime?         @map("funded_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+  group           Group             @relation(fields: [groupId], references: [id])
+  beneficiary     User              @relation("cycle_beneficiary", fields: [beneficiaryId], references: [id])
+  transactions    Transaction[]
+  paymentAttempts PaymentAttempt[]
+  notificationJobs NotificationJob[]
+  payout          Payout?
+
+  @@unique([groupId, cycleNumber])
+  @@index([beneficiaryId])
+  @@index([dueDate])
+  @@map("cycles")
+}
+
+model Transaction {
+  id                 String            @id @default(cuid())
+  cycleId            String            @map("cycle_id")
+  payerId            String            @map("payer_id")
+  amount             Decimal           @db.Decimal(12, 2)
+  feeCharged         Decimal           @db.Decimal(12, 2) @map("fee_charged")
+  gatewayReference   String            @map("gateway_reference")
+  status             TransactionStatus @default(initiated)
+  provider           PaymentProvider
+  authorizationUrl   String?           @map("authorization_url")
+  paystackAccessCode String?           @map("paystack_access_code")
+  channel            String?
+  metadata           Json?
+  paidAt             DateTime?         @map("paid_at")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+  cycle              Cycle             @relation(fields: [cycleId], references: [id])
+  payer              User              @relation("transaction_payer", fields: [payerId], references: [id])
+  paymentAttempts    PaymentAttempt[]
+  amlFlags           AmlFlag[]
+
+  @@unique([provider, gatewayReference])
+  @@index([cycleId, payerId])
+  @@map("transactions")
+}
+
+model Payout {
+  id                String          @id @default(cuid())
+  cycleId           String          @unique @map("cycle_id")
+  beneficiaryId     String          @map("beneficiary_id")
+  amount            Decimal         @db.Decimal(12, 2)
+  provider          PaymentProvider
+  transferCode      String?         @map("transfer_code")
+  transferReference String          @unique @map("transfer_reference")
+  status            PayoutStatus    @default(pending)
+  failureReason     String?         @map("failure_reason")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+  cycle             Cycle           @relation(fields: [cycleId], references: [id])
+  beneficiary       User            @relation("payout_beneficiary", fields: [beneficiaryId], references: [id])
+
+  @@index([beneficiaryId, status])
+  @@map("payouts")
+}
+
+model UserBadge {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  badgeType BadgeType @map("badge_type")
+  awardedAt DateTime  @default(now()) @map("awarded_at")
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@unique([userId, badgeType])
+  @@map("user_badges")
+}
+
+model PaymentAttempt {
+  id             String            @id @default(cuid())
+  groupId        String            @map("group_id")
+  cycleId        String            @map("cycle_id")
+  transactionId  String?           @map("transaction_id")
+  payerId        String            @map("payer_id")
+  provider       PaymentProvider
+  idempotencyKey String            @unique @map("idempotency_key")
+  status         TransactionStatus @default(initiated)
+  lastError      String?           @map("last_error")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+  group          Group             @relation(fields: [groupId], references: [id])
+  cycle          Cycle             @relation(fields: [cycleId], references: [id])
+  transaction    Transaction?      @relation(fields: [transactionId], references: [id])
+  payer          User              @relation("payment_attempt_payer", fields: [payerId], references: [id])
+
+  @@index([payerId])
+  @@map("payment_attempts")
+}
+
+model OtpChallenge {
+  id          String    @id @default(cuid())
+  phoneNumber String    @unique @map("phone_number")
+  otpHash     String    @map("otp_hash")
+  attempts    Int       @default(0)
+  expiresAt   DateTime  @map("expires_at")
+  consumedAt  DateTime? @map("consumed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([expiresAt])
+  @@map("otp_challenges")
+}
+
+model WebhookEvent {
+  id           String          @id @default(cuid())
+  provider     PaymentProvider
+  eventType    String          @map("event_type")
+  eventId      String          @map("event_id")
+  payload      Json
+  status       WebhookStatus   @default(received)
+  receivedAt   DateTime        @default(now()) @map("received_at")
+  processedAt  DateTime?       @map("processed_at")
+  errorMessage String?         @map("error_message")
+
+  @@unique([provider, eventId])
+  @@index([status, receivedAt])
+  @@map("webhook_events")
+}
+
+model NotificationJob {
+  id           String              @id @default(cuid())
+  groupId      String              @map("group_id")
+  cycleId      String?             @map("cycle_id")
+  recipientId  String              @map("recipient_id")
+  channel      NotificationChannel
+  type         NotificationType
+  scheduledFor DateTime            @map("scheduled_for")
+  status       NotificationStatus  @default(pending)
+  sentAt       DateTime?           @map("sent_at")
+  metadata     Json?
+  group        Group               @relation(fields: [groupId], references: [id])
+  cycle        Cycle?              @relation(fields: [cycleId], references: [id])
+  recipient    User                @relation("notification_recipient", fields: [recipientId], references: [id])
+
+  @@index([recipientId, status, scheduledFor])
+  @@map("notification_jobs")
+}
+
+model DeviceToken {
+  id        String         @id @default(cuid())
+  userId    String         @map("user_id")
+  token     String
+  platform  DevicePlatform
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+  user      User           @relation(fields: [userId], references: [id])
+
+  @@unique([userId, token])
+  @@index([userId])
+  @@map("device_tokens")
+}
+
+model KycVerification {
+  id          String    @id @default(cuid())
+  userId      String    @map("user_id")
+  idType      String    @map("id_type")
+  idNumber    String    @map("id_number")
+  documentUrl String    @map("document_url")
+  status      KycStatus @default(pending)
+  reviewedBy  String?   @map("reviewed_by")
+  reviewedAt  DateTime? @map("reviewed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  user        User      @relation(fields: [userId], references: [id])
+
+  @@index([userId, status])
+  @@map("kyc_verifications")
+}
+
+model AmlFlag {
+  id            String          @id @default(cuid())
+  userId        String          @map("user_id")
+  transactionId String          @map("transaction_id")
+  threshold     Decimal         @db.Decimal(12, 2)
+  reason        String
+  status        AmlReviewStatus @default(pending)
+  createdAt     DateTime        @default(now()) @map("created_at")
+  reviewedAt    DateTime?       @map("reviewed_at")
+  user          User            @relation(fields: [userId], references: [id])
+  transaction   Transaction     @relation(fields: [transactionId], references: [id])
+
+  @@index([status, createdAt])
+  @@map("aml_flags")
+}
+
+model UserConsent {
+  id            String   @id @default(cuid())
+  userId        String   @map("user_id")
+  policyVersion String   @map("policy_version")
+  acceptedAt    DateTime @default(now()) @map("accepted_at")
+  ipAddress     String?  @map("ip_address")
+  user          User     @relation(fields: [userId], references: [id])
+
+  @@index([userId, acceptedAt])
+  @@map("user_consents")
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?  @map("actor_user_id")
+  eventType   String   @map("event_type")
+  targetType  String   @map("target_type")
+  targetId    String?  @map("target_id")
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+  actor       User?    @relation(fields: [actorUserId], references: [id])
+
+  @@index([eventType, createdAt])
+  @@map("audit_logs")
+}

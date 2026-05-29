@@ -1,0 +1,21 @@
+{
+  "name": "sususync",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run -ws build",
+    "dev": "npm run -ws dev",
+    "lint": "npm run -ws lint",
+    "test": "npm run -ws test",
+    "typecheck": "npm run -ws typecheck",
+    "predeploy:checklist": "node scripts/predeploy-checklist.mjs",
+    "check:repo-safe": "node scripts/check-repo-safe.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
